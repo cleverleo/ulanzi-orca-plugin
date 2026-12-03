@@ -25,9 +25,14 @@ export function mountQuotaButtons(api, { createClient = options => new OrcaQuota
       api.setPathIcon(context, writeIcon(svg, context));
       settings.lastIcon = svg;
     }
-    api.sendToPropertyInspector({ type: 'quota', provider: settings.provider,
+    const payload = { type: 'quota', provider: settings.provider,
       providers: quotaProviders, entries, selectedEnvironment: selected?.environmentId,
-      warnings: data.warnings, updatedAt: data.updatedAt }, context);
+      warnings: data.warnings };
+    // Only push changes; an opened inspector asks via sendToPlugin, which clears the cache.
+    const inspector = JSON.stringify(payload);
+    if (settings.lastInspector === inspector) return;
+    settings.lastInspector = inspector;
+    api.sendToPropertyInspector({ ...payload, updatedAt: data.updatedAt }, context);
   }
   async function refresh(data) {
     if (data.pending) return data.pending;
@@ -50,7 +55,7 @@ export function mountQuotaButtons(api, { createClient = options => new OrcaQuota
     if (!isQuotaAction(message.uuid) || !message.context) return;
     const previous = keys.get(message.context) || {};
     const settings = { ...previous, ...message.param,
-      active: message.active ?? (message.cmd === 'add' ? true : previous.active ?? true), lastIcon: null };
+      active: message.active ?? (message.cmd === 'add' ? true : previous.active ?? true), lastIcon: null, lastInspector: null };
     settings.provider = quotaProvider(settings.provider);
     keys.set(message.context, settings);
     render(message.context);
@@ -70,7 +75,9 @@ export function mountQuotaButtons(api, { createClient = options => new OrcaQuota
     if (!isQuotaAction(message.uuid)) return;
     if (!keys.has(message.context)) register({ ...message, param: {} });
     const settings = keys.get(message.context);
-    if (settings) void refresh(source(settings));
+    if (!settings) return;
+    settings.lastInspector = null;
+    void refresh(source(settings));
   });
   api.onRun(message => {
     const settings = keys.get(message.context);
