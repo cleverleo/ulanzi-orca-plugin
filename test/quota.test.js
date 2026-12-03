@@ -95,15 +95,38 @@ test('one quota action binds each button provider independently', async t => {
   const host = new Host();
   const controller = mountQuotaButtons(host, { report: () => {}, writeIcon: () => 'test.svg', createClient: () => ({ read: async () => ({ sources: [{ environmentId: '', environmentName: '本机', quotas: snapshot }], warnings: [] }) }) });
   t.after(() => controller.stop());
+  const results = [];
+  host.on('result', value => results.push(value));
   const ready = once(host, 'result');
   host.emit('add', { uuid: quotaAction, context: 'quota1', param: { provider: 'claude' } });
   await ready;
   host.emit('add', { uuid: quotaAction, context: 'quota2', param: { provider: 'codex' } });
   await new Promise(resolve => setImmediate(resolve));
-  const results = [];
-  host.on('result', value => results.push(value));
   host.emit('paramfromapp', { uuid: quotaAction, context: 'quota1', param: { provider: 'cursor' } });
   await new Promise(resolve => setImmediate(resolve));
-  assert.ok(results.some(r => r.context === 'quota1' && r.payload.provider === 'cursor'));
-  assert.ok(results.some(r => r.context === 'quota2' && r.payload.provider === 'codex'));
+  const latest = context => results.findLast(r => r.context === context).payload.provider;
+  assert.equal(latest('quota1'), 'cursor');
+  assert.equal(latest('quota2'), 'codex');
+});
+test('quota inspector payloads are pushed only on change or when the inspector asks', async t => {
+  class Host extends EventEmitter {
+    setPathIcon() {}
+    sendToPropertyInspector(payload, context) { this.emit('result', { payload, context }); }
+  }
+  for (const [method, event] of Object.entries({ onAdd: 'add', onParamFromApp: 'paramfromapp', onParamFromPlugin: 'paramfromplugin', onSetActive: 'setactive', onClear: 'clear', onSendToPlugin: 'sendToPlugin', onRun: 'run' })) Host.prototype[method] = function (callback) { this.on(event, callback); };
+  const host = new Host();
+  const controller = mountQuotaButtons(host, { report: () => {}, writeIcon: () => 'test.svg', createClient: () => ({ read: async () => ({ sources: [{ environmentId: '', environmentName: '本机', quotas: snapshot }], warnings: [] }) }) });
+  t.after(() => controller.stop());
+  const results = [];
+  host.on('result', value => results.push(value));
+  host.emit('add', { uuid: quotaAction, context: 'quota1', param: { provider: 'claude' } });
+  await once(host, 'result');
+  await new Promise(resolve => setImmediate(resolve));
+  const settled = results.length;
+  host.emit('run', { uuid: quotaAction, context: 'quota1' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(results.length, settled, 'an unchanged refresh must not resend inspector data');
+  host.emit('sendToPlugin', { uuid: quotaAction, context: 'quota1', payload: { type: 'quota' } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(results.length, settled + 1, 'an inspector request always gets a fresh payload');
 });

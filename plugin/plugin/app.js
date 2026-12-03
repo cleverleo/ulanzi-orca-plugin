@@ -9,6 +9,10 @@ import { diagnostic } from './diagnostics.js';
 import { isQuotaAction } from './quota-state.js';
 import { mountQuotaButtons } from './quota-buttons.js';
 
+// The Studio SDK echoes every inbound and outbound message to stdout/stderr,
+// which Studio reads from the plugin's pipes. Diagnostics go to diagnostics.json.
+for (const level of ['log', 'info', 'warn', 'debug']) console[level] = () => {};
+
 const api = new UlanziApi();
 setLocale(process.argv[4] || 'en');
 mountQuotaButtons(api);
@@ -53,9 +57,9 @@ function sendProjects(context) {
   const settings = keys.get(context);
   if (!settings || settings.active === false) return;
   const data = source(settings);
-  api.sendToPropertyInspector({
+  const payload = {
     projects: data.projects.map(publicProject), error: data.error,
-    updatedAt: data.updatedAt, omittedHosts: data.omittedHosts ?? [],
+    omittedHosts: data.omittedHosts ?? [],
     slot: settings.slot,
     enabledSlots: enabledSlots(data),
     slots: Array.from({ length: Math.max(10, enabledSlots(data).length) }, (_, i) => {
@@ -64,7 +68,13 @@ function sendProjects(context) {
     }),
     overflow: Math.max(0, data.projects.length - enabledSlots(data).length),
     warnings: data.warnings ?? [],
-  }, context);
+  };
+  // Studio retains inspector traffic even when no inspector is open. Push only
+  // changes; an opened inspector asks via sendToPlugin, which clears the cache.
+  const signature = JSON.stringify(payload);
+  if (settings.lastInspector === signature) return;
+  settings.lastInspector = signature;
+  api.sendToPropertyInspector({ ...payload, updatedAt: data.updatedAt }, context);
 }
 
 function render(context) {
@@ -130,7 +140,7 @@ function register(message) {
   if (!message.context) return;
   const previous = keys.get(message.context) || {};
   const oldSource = keys.has(message.context) ? source(previous) : null;
-  const settings = { ...previous, ...message.param, lastRender: null,
+  const settings = { ...previous, ...message.param, lastRender: null, lastInspector: null,
     active: message.active ?? (message.cmd === 'add' ? true : previous.active ?? true),
     position: message.key ?? previous.position, device: message.device ?? previous.device };
   const data = source(settings);
@@ -171,7 +181,9 @@ api.onClear(message => {
 api.onSendToPlugin(message => {
   if (!keys.has(message.context)) register({ ...message, param: {} });
   const settings = keys.get(message.context);
-  if (settings) schedulePoll(source(settings));
+  if (!settings) return;
+  settings.lastInspector = null;
+  schedulePoll(source(settings));
 });
 api.onRun(async message => {
   const settings = keys.get(message.context);
