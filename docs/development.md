@@ -60,7 +60,9 @@ Orca 的 `environment list` 用于自动发现远程环境；随后并发读取�
 
 每 30 秒读取一次 Orca 当前额度快照，按下按钮或配置页刷新也会重新读取。这里与 Orca 的数据显示同步，刷新不强制向供应商发起额外查询。读取的是每个环境在 Orca 当前额度目标下展示的账号额度，不汇总已用比例或自动切换账号。
 
-工作区仍通过公开 CLI 查询。额度使用安装包自带的 `RuntimeClient` 调用内部只读 `accounts.list`，通过独立 Node.js 子进程执行，适配器只输出白名单内的额度指标，不传出账号详情、令牌或凭据，也不调用额度重置信用等消费操作。已验证 Orca 1.4.232 的本机和远端读取；这是内部接口，未来 Orca 版本变动时可能需要更新适配，失败会显示不可用。
+工作区仍通过公开 CLI 查询。额度使用安装包自带的 `RuntimeClient` 调用内部只读 `accounts.list`，通过独立 Node.js 子进程执行，适配器只输出白名单内的额度指标，不传出账号详情、令牌或凭据，也不调用额度重置信用等消费操作。已验证 Orca 1.4.288 的本机和远端读取；这是内部接口，未来 Orca 版本变动时可能需要更新适配，失败会显示不可用。
+
+调用内部接口的子进程（额度读取、本机 worktree 打开、远程终端本机显示）用 Orca 自带的运行时（`Contents/MacOS/Orca` + `ELECTRON_RUN_AS_NODE=1`）执行，而不是 Studio 的 Node.js：Orca 1.4.288 起内部代码需要 Node.js 22 以上。子进程输出结果后立即退出，超时用 SIGKILL 结束，避免残留进程。
 
 `mise run quota-probe` 可输出脱敏后的真实额度。`mise exec -- node scripts/probe-quotas.mjs --preview` 额外生成 `dist/quota-preview.html`，便于检查图标。生成的倒计时图标缓存会定期清理旧文件，保留当前显示的图标。
 

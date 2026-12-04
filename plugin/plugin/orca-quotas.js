@@ -1,7 +1,7 @@
 import { t } from './i18n.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
+import { runOrcaWorker } from './orca-runtime.js';
 import { OrcaClient, defaultCli } from './orca-client.js';
 
 const execute = promisify(execFile);
@@ -10,12 +10,10 @@ export class OrcaQuotas {
     this.cliPath = cliPath;
     this.cli = new OrcaClient({ cliPath, run });
     this.query = query || (async environment => {
-      const env = { ...process.env };
-      for (const key of Object.keys(env)) if (key.startsWith('ORCA_')) delete env[key];
       let stdout;
       try {
-        ({ stdout } = await run(process.execPath, [fileURLToPath(new URL('./orca-quota-worker.cjs', import.meta.url)), cliPath, environment], {
-          timeout: 14000, maxBuffer: 2 * 1024 * 1024, env, windowsHide: true,
+        ({ stdout } = await runOrcaWorker('./orca-quota-worker.cjs', cliPath, [environment], {
+          timeout: 14000, maxBuffer: 2 * 1024 * 1024,
         }));
       } catch { throw new Error(t('无法连接 Orca 额度接口')); }
       let response;
