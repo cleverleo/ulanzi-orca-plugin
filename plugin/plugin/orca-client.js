@@ -1,26 +1,20 @@
 import { t, format } from './i18n.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
+import { runOrcaWorker } from './orca-runtime.js';
 import { chooseTerminal } from './project-state.js';
 
 const execute = promisify(execFile);
 export const defaultCli = '/Applications/Orca.app/Contents/Resources/bin/orca';
 
 async function revealOnDesktop(cliPath, environment, terminal) {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) if (key.startsWith('ORCA_')) delete env[key];
-  const { stdout } = await execute(process.execPath, [fileURLToPath(new URL('./orca-reveal-worker.cjs', import.meta.url)),
-    cliPath, environment, terminal.worktreeId, terminal.tabId, terminal.leafId || ''],
-  { env, timeout: 12000, maxBuffer: 65536 });
+  const { stdout } = await runOrcaWorker('./orca-reveal-worker.cjs', cliPath,
+    [environment, terminal.worktreeId, terminal.tabId, terminal.leafId || '']);
   return JSON.parse(stdout).navigated === true;
 }
 
 async function activateOnDesktop(cliPath, worktreeId) {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) if (key.startsWith('ORCA_')) delete env[key];
-  const { stdout } = await execute(process.execPath, [fileURLToPath(new URL('./orca-activate-worker.cjs', import.meta.url)),
-    cliPath, worktreeId], { env, timeout: 12000, maxBuffer: 65536 });
+  const { stdout } = await runOrcaWorker('./orca-activate-worker.cjs', cliPath, [worktreeId]);
   return JSON.parse(stdout).navigated === true;
 }
 
